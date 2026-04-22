@@ -20,7 +20,12 @@ const state = {
   currentFile: {},
   tabs: [],
   listToc: [], // Just use for deep equal check. and replace with new toc if needed.
-  toc: []
+  toc: [],
+  navigationHistory: {
+    stack: [],
+    index: -1
+  },
+  isNavigating: false
 }
 
 const mutations = {
@@ -331,12 +336,116 @@ const mutations = {
       exclusiveType,
       action: action
     })
+  },
+
+  PUSH_NAVIGATION_HISTORY (state, historyItem) {
+    const { navigationHistory } = state
+    const { stack, index } = navigationHistory
+
+    if (index < stack.length - 1) {
+      stack.splice(index + 1)
+    }
+
+    const lastItem = stack[stack.length - 1]
+    if (!lastItem || lastItem.pathname !== historyItem.pathname) {
+      stack.push(historyItem)
+      navigationHistory.index = stack.length - 1
+    }
+  },
+
+  SET_NAVIGATION_INDEX (state, index) {
+    state.navigationHistory.index = index
+  },
+
+  SET_NAVIGATING (state, isNavigating) {
+    state.isNavigating = isNavigating
   }
 }
 
 const actions = {
-  FORMAT_LINK_CLICK ({ commit }, { data, dirname }) {
+  FORMAT_LINK_CLICK ({ commit, state }, { data, dirname }) {
+    const { currentFile, isNavigating } = state
+    if (!isNavigating && currentFile.pathname) {
+      commit('PUSH_NAVIGATION_HISTORY', {
+        pathname: currentFile.pathname,
+        filename: currentFile.filename,
+        id: currentFile.id
+      })
+    }
     ipcRenderer.send('mt::format-link-click', { data, dirname })
+  },
+
+  NAVIGATION_GO_BACK ({ commit, state, dispatch }) {
+    const { navigationHistory, currentFile } = state
+    const { stack, index } = navigationHistory
+
+    if (index <= 0) {
+      return
+    }
+
+    const targetIndex = index - 1
+    const targetItem = stack[targetIndex]
+
+    if (!targetItem || !targetItem.pathname) {
+      return
+    }
+
+    if (currentFile.pathname) {
+      const currentIndex = stack.findIndex(item => item.pathname === currentFile.pathname)
+      if (currentIndex === -1) {
+        commit('PUSH_NAVIGATION_HISTORY', {
+          pathname: currentFile.pathname,
+          filename: currentFile.filename,
+          id: currentFile.id
+        })
+      }
+    }
+
+    commit('SET_NAVIGATING', true)
+    commit('SET_NAVIGATION_INDEX', targetIndex)
+
+    const { windowId } = global.marktext.env
+    ipcRenderer.send('mt::open-file-by-window-id', windowId, targetItem.pathname)
+
+    setTimeout(() => {
+      commit('SET_NAVIGATING', false)
+    }, 500)
+  },
+
+  NAVIGATION_GO_FORWARD ({ commit, state }) {
+    const { navigationHistory } = state
+    const { stack, index } = navigationHistory
+
+    if (index >= stack.length - 1) {
+      return
+    }
+
+    const targetIndex = index + 1
+    const targetItem = stack[targetIndex]
+
+    if (!targetItem || !targetItem.pathname) {
+      return
+    }
+
+    commit('SET_NAVIGATING', true)
+    commit('SET_NAVIGATION_INDEX', targetIndex)
+
+    const { windowId } = global.marktext.env
+    ipcRenderer.send('mt::open-file-by-window-id', windowId, targetItem.pathname)
+
+    setTimeout(() => {
+      commit('SET_NAVIGATING', false)
+    }, 500)
+  },
+
+  LISTEN_FOR_NAVIGATION ({ dispatch }) {
+    ipcRenderer.on('mt::navigation-go-back', () => {
+      dispatch('NAVIGATION_GO_BACK')
+    })
+
+    ipcRenderer.on('mt::navigation-go-forward', () => {
+      dispatch('NAVIGATION_GO_FORWARD')
+    })
   },
 
   LISTEN_SCREEN_SHOT ({ commit }) {

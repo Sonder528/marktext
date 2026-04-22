@@ -1,12 +1,14 @@
 import COMMAND_CONSTANTS from 'common/commands/constants'
 import { loadFileCommands } from './file'
 import { loadTabCommands } from './tab'
+import { loadNavigationCommands } from './navigation'
 
 export const COMMANDS = COMMAND_CONSTANTS
 
 export const loadDefaultCommands = commandManager => {
   loadFileCommands(commandManager)
   loadTabCommands(commandManager)
+  loadNavigationCommands(commandManager)
 }
 
 class CommandManager {

@@ -413,7 +413,7 @@ ipcMain.on('mt::ask-for-open-project-in-sidebar', async e => {
   }
 })
 
-ipcMain.on('mt::format-link-click', (e, { data, dirname }) => {
+ipcMain.on('mt::format-link-click', async (e, { data, dirname }) => {
   if (!data || (!data.href && !data.text)) {
     return
   }
@@ -441,11 +441,30 @@ ipcMain.on('mt::format-link-click', (e, { data, dirname }) => {
 
   if (pathname) {
     pathname = path.normalize(pathname)
+    const win = BrowserWindow.fromWebContents(e.sender)
+
+    const fileExists = await exists(pathname)
+    if (!fileExists) {
+      const displayPath = href.startsWith('.') ? href : pathname
+      win.webContents.send('mt::show-notification', {
+        title: 'Link target not found',
+        type: 'warning',
+        message: `The file "${displayPath}" does not exist.`
+      })
+      return
+    }
+
     if (isMarkdownFile(pathname)) {
-      const win = BrowserWindow.fromWebContents(e.sender)
       openFileOrFolder(win, pathname)
     } else {
-      shell.openPath(pathname)
+      const openResult = await shell.openPath(pathname)
+      if (openResult) {
+        win.webContents.send('mt::show-notification', {
+          title: 'Cannot open file',
+          type: 'error',
+          message: `Failed to open "${path.basename(pathname)}: ${openResult}`
+        })
+      }
     }
   }
 })
